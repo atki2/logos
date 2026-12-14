@@ -319,14 +319,14 @@ def __smtx_typeof_sets_op_2_ret : SmtType -> SmtType -> SmtType -> SmtType
   | T, U, V => SmtType.None
 
 
-def __smtx_typeof_bindings : SmtBindings -> SmtType -> SmtType
-  | SmtBindings.nil, U => U
-  | (SmtBindings.cons s T t bs), U => (native_ite (native_Teq (__smtx_typeof t) T) (__smtx_typeof_guard_wf T (__smtx_typeof_bindings bs U)) SmtType.None)
-
-
 def __smtx_typeof_int_to_bv : SmtTerm -> SmtType -> SmtType
   | (SmtTerm.Numeral x1), SmtType.Int => (native_ite (native_zleq 0 x1) (SmtType.BitVec (native_int_to_nat x1)) SmtType.None)
   | x2, x3 => SmtType.None
+
+
+def __smtx_typeof_bindings : SmtBindings -> SmtType -> SmtType
+  | SmtBindings.nil, U => U
+  | (SmtBindings.cons s T t bs), U => (native_ite (native_Teq (__smtx_typeof t) T) (__smtx_typeof_guard_wf T (__smtx_typeof_bindings bs U)) SmtType.None)
 
 
 def __smtx_typeof_apply : SmtType -> SmtType -> SmtType
@@ -521,12 +521,12 @@ def __smtx_typeof : SmtTerm -> SmtType
   | (SmtTerm.set_subset x1 x2) => (__smtx_typeof_sets_op_2_ret (__smtx_typeof x1) (__smtx_typeof x2) SmtType.Bool)
   | (SmtTerm.qdiv x1 x2) => (__smtx_typeof_arith_overload_op_2_ret (__smtx_typeof x1) (__smtx_typeof x2) SmtType.Real)
   | (SmtTerm.qdiv_total x1 x2) => (__smtx_typeof_arith_overload_op_2_ret (__smtx_typeof x1) (__smtx_typeof x2) SmtType.Real)
-  | (SmtTerm.forall s1 T2 x3) => (native_ite (native_Teq (__smtx_typeof x3) SmtType.Bool) (__smtx_typeof_guard_wf T2 SmtType.Bool) SmtType.None)
-  | (SmtTerm.exists s1 T2 x3) => (native_ite (native_Teq (__smtx_typeof x3) SmtType.Bool) (__smtx_typeof_guard_wf T2 SmtType.Bool) SmtType.None)
-  | (SmtTerm.bind bs1 x2) => (__smtx_typeof_bindings bs1 (__smtx_typeof x2))
   | (SmtTerm.int_to_bv x1 x2) => (__smtx_typeof_int_to_bv x1 (__smtx_typeof x2))
   | (SmtTerm.ubv_to_int x1) => (__smtx_typeof_bv_op_1_ret (__smtx_typeof x1) SmtType.Int)
   | (SmtTerm.sbv_to_int x1) => (__smtx_typeof_bv_op_1_ret (__smtx_typeof x1) SmtType.Int)
+  | (SmtTerm.forall s1 T2 x3) => (native_ite (native_Teq (__smtx_typeof x3) SmtType.Bool) (__smtx_typeof_guard_wf T2 SmtType.Bool) SmtType.None)
+  | (SmtTerm.exists s1 T2 x3) => (native_ite (native_Teq (__smtx_typeof x3) SmtType.Bool) (__smtx_typeof_guard_wf T2 SmtType.Bool) SmtType.None)
+  | (SmtTerm.bind bs1 x2) => (__smtx_typeof_bindings bs1 (__smtx_typeof x2))
   | (SmtTerm.DtCons s dd i) =>
     let _v0 := (SmtType.Datatype s dd)
     (__smtx_typeof_guard_wf _v0 (__smtx_typeof_dt_cons_rec _v0 (__smtx_dt_resolve (__smtx_dd_lookup s dd) dd) i))

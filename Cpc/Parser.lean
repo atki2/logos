@@ -1133,6 +1133,24 @@ private def parserOps : List (Logos.Parser.OpDecl Term) := [
     build := fun
       | [] => some (Term.UOp UserOp._at__at_poly)
       | _ => none },
+  { name := "int_to_bv"
+    indexArity := 1
+    arity := .exact 1
+    build := fun
+      | [x1] => some (Term.UOp1 UserOp1.int_to_bv x1)
+      | _ => none },
+  { name := "ubv_to_int"
+    indexArity := 0
+    arity := .exact 1
+    build := fun
+      | [] => some (Term.UOp UserOp.ubv_to_int)
+      | _ => none },
+  { name := "sbv_to_int"
+    indexArity := 0
+    arity := .exact 1
+    build := fun
+      | [] => some (Term.UOp UserOp.sbv_to_int)
+      | _ => none },
   { name := "forall"
     indexArity := 0
     arity := .exact 2
@@ -1152,24 +1170,6 @@ private def parserOps : List (Logos.Parser.OpDecl Term) := [
     arity := .exact 0
     build := fun
       | [x1, x2] => some (Term.UOp2 UserOp2._at_quantifiers_skolemize x1 x2)
-      | _ => none },
-  { name := "int_to_bv"
-    indexArity := 1
-    arity := .exact 1
-    build := fun
-      | [x1] => some (Term.UOp1 UserOp1.int_to_bv x1)
-      | _ => none },
-  { name := "ubv_to_int"
-    indexArity := 0
-    arity := .exact 1
-    build := fun
-      | [] => some (Term.UOp UserOp.ubv_to_int)
-      | _ => none },
-  { name := "sbv_to_int"
-    indexArity := 0
-    arity := .exact 1
-    build := fun
-      | [] => some (Term.UOp UserOp.sbv_to_int)
       | _ => none },
   { name := "@@aci_sorted"
     indexArity := 0
@@ -1487,6 +1487,8 @@ private def parserRules : List (String × CRule) := [
   ("bv_bitblast_step", .bv_bitblast_step),
   ("bv_poly_norm", .bv_poly_norm),
   ("bv_poly_norm_eq", .bv_poly_norm_eq),
+  ("bv_intblast_step", .bv_intblast_step),
+  ("bv_to_bool", .bv_to_bool),
   ("string_length_pos", .string_length_pos),
   ("string_length_non_empty", .string_length_non_empty),
   ("concat_eq", .concat_eq),

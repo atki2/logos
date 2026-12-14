@@ -188,10 +188,10 @@ inductive UserOp : Type where
   | _at__at_Polynomial : UserOp
   | _at__at_poly_zero : UserOp
   | _at__at_poly : UserOp
-  | forall : UserOp
-  | exists : UserOp
   | ubv_to_int : UserOp
   | sbv_to_int : UserOp
+  | forall : UserOp
+  | exists : UserOp
   | _at__at_aci_sorted : UserOp
 
 deriving Repr, DecidableEq, Inhabited

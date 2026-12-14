@@ -191,12 +191,12 @@ inductive SmtTerm : Type where
   | set_subset : SmtTerm -> SmtTerm -> SmtTerm
   | qdiv : SmtTerm -> SmtTerm -> SmtTerm
   | qdiv_total : SmtTerm -> SmtTerm -> SmtTerm
-  | forall : native_String -> SmtType -> SmtTerm -> SmtTerm
-  | exists : native_String -> SmtType -> SmtTerm -> SmtTerm
-  | bind : SmtBindings -> SmtTerm -> SmtTerm
   | int_to_bv : SmtTerm -> SmtTerm -> SmtTerm
   | ubv_to_int : SmtTerm -> SmtTerm
   | sbv_to_int : SmtTerm -> SmtTerm
+  | forall : native_String -> SmtType -> SmtTerm -> SmtTerm
+  | exists : native_String -> SmtType -> SmtTerm -> SmtTerm
+  | bind : SmtBindings -> SmtTerm -> SmtTerm
 
 deriving Repr, DecidableEq, Inhabited
 

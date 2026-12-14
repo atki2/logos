@@ -48,6 +48,15 @@
   (($typed_list_element_type (@TList T))  T)
   )
 )
+(program $evaluate_list () :signature (@List) @List)
+(program $evaluate_internal ((T Type) (t T) (tev T))
+  :signature (T @List) T
+  (
+  (($evaluate_internal t (@list tev)) tev)
+  )
+)
+(define $evaluate ((T Type :implicit) (t T))
+  ($evaluate_internal t ($evaluate_list (@list t))))
 (program $get_arg_list_rec
   ((T Type) (S Type) (f (-> T S)) (x T) (y S) (acc @List))
   :signature (S @List) @List
@@ -58,6 +67,13 @@
 )
 (define $get_arg_list ((T Type :implicit) (t T))
   ($get_arg_list_rec t @list.nil))
+(program $is_app ((T Type) (S Type) (U Type) (f (-> T U)) (g (-> T S)) (x T))
+  :signature ((-> T U) S) Bool
+  (
+  (($is_app f (g x))  ($is_app f g))
+  (($is_app f x)      (eo::eq f x))
+  )
+)
 (program $is_var_list ((U Type) (x U) (xs @List :list))
   :signature (@List) Bool
   (
@@ -2251,6 +2267,373 @@
   )
 )
 ; (programs/Nary.eo is included above)
+
+; ==== programs/IntBlasting.eo ====
+; (programs/Arith.eo is included above)
+; (programs/BitVectors.eo is included above)
+; (programs/Nary.eo is included above)
+
+; ==== theories/ArithBvConv.eo ====
+; (theories/BitVectors.eo is included above)
+; (theories/Ints.eo is included above)
+(declare-parameterized-const int_to_bv ((w Int :opaque))
+  (-> Int (eo::requires ($is_numeral w) true (BitVec w))))
+(declare-parameterized-const ubv_to_int ((m Int :implicit)) (-> (BitVec m) Int))
+(declare-parameterized-const sbv_to_int ((m Int :implicit)) (-> (BitVec m) Int))
+(define int2bv () int_to_bv)
+(define bv2nat () ubv_to_int)
+(define @bv ((value Int) (w Int)) (int_to_bv w value))
+; (theories/Ints.eo is included above)
+
+; ==== theories/Quantifiers.eo ====
+; (programs/Utils.eo is included above)
+; (programs/Nary.eo is included above)
+; (theories/Arith.eo is included above)
+(declare-const forall (-> @List Bool Bool) :binder @list)
+(declare-const exists (-> @List Bool Bool) :binder @list)
+(program $get_var_type ((s String) (T Type))
+  :signature (T) Type
+  (
+  (($get_var_type (eo::var s T))  T)
+  )
+)
+(program $get_nth_var_type
+  ((Q (-> @List Bool Bool)) (xs @List :list) (G Bool) (i Int))
+  :signature (Bool Int) Type
+  (
+  (($get_nth_var_type (Q xs G) i) ($get_var_type (eo::list_nth @list xs i)))
+  )
+)
+(declare-parameterized-const @quantifiers_skolemize
+  ((F Bool :opaque) (i Int :opaque))
+  ($get_nth_var_type F i))
+(program $bv_mk_intblast_step_term ((n Int) (a (BitVec n)))
+  :signature ((BitVec n)) Int)
+(program $bv_mk_intblast_step_non_bv ((S Type) (t S))
+  :signature (S) S)
+(program $bv_mk_intblast_step ((f Bool))
+  :signature (Bool) Bool)
+(program $bv_intblast_is_bv_type ((n Int) (T Type))
+  :signature (Type) Bool
+  (
+  (($bv_intblast_is_bv_type (BitVec n)) true)
+  (($bv_intblast_is_bv_type T)          false)
+  )
+)
+(define $bv_mk_intblast_step_eq ((T Type :implicit) (a1 T) (a2 T))
+  (eo::ite ($bv_intblast_is_bv_type (eo::typeof a1))
+    (= ($bv_mk_intblast_step_term a1) ($bv_mk_intblast_step_term a2))
+    ($bv_mk_intblast_step_non_bv (= a1 a2))))
+(define $bv_intblast_ult ((n Int :implicit) (x (BitVec n)) (y (BitVec n)))
+  (< ($bv_mk_intblast_step_term x) ($bv_mk_intblast_step_term y)))
+(define $bv_intblast_uts ((n Int :implicit) (x (BitVec n)))
+  (eo::define ((i ($bv_mk_intblast_step_term x)))
+  (eo::define ((w ($bv_bitwidth (eo::typeof x))))
+    (- i (ite (< i ($arith_eval_int_pow_2 (eo::add w -1))) 0 ($arith_eval_int_pow_2 w))))))
+(define $bv_intblast_slt ((n Int :implicit) (x (BitVec n)) (y (BitVec n)))
+  (< ($bv_intblast_uts x) ($bv_intblast_uts y)))
+(define $bv_intblast_signed_overflow ((s Int) (sz Int))
+  (eo::define ((p ($arith_eval_int_pow_2 (eo::add sz -1))))
+    (or (>= s p) (< s (- p)))))
+(define $bv_mk_intblast_step_uaddo ((n Int :implicit) (a1 (BitVec n)) (a2 (BitVec n)))
+  (>= (+ ($bv_mk_intblast_step_term a1) ($bv_mk_intblast_step_term a2))
+      ($arith_eval_int_pow_2 ($bv_bitwidth (eo::typeof a1)))))
+(define $bv_mk_intblast_step_saddo ((n Int :implicit) (a1 (BitVec n)) (a2 (BitVec n)))
+  ($bv_intblast_signed_overflow (+ ($bv_intblast_uts a1) ($bv_intblast_uts a2))
+                                ($bv_bitwidth (eo::typeof a1))))
+(define $bv_mk_intblast_step_umulo ((n Int :implicit) (a1 (BitVec n)) (a2 (BitVec n)))
+  (>= (* ($bv_mk_intblast_step_term a1) ($bv_mk_intblast_step_term a2))
+      ($arith_eval_int_pow_2 ($bv_bitwidth (eo::typeof a1)))))
+(define $bv_mk_intblast_step_smulo ((n Int :implicit) (a1 (BitVec n)) (a2 (BitVec n)))
+  ($bv_intblast_signed_overflow (* ($bv_intblast_uts a1) ($bv_intblast_uts a2))
+                                ($bv_bitwidth (eo::typeof a1))))
+(define $bv_mk_intblast_step_usubo ((n Int :implicit) (a1 (BitVec n)) (a2 (BitVec n)))
+  (< ($bv_mk_intblast_step_term a1) ($bv_mk_intblast_step_term a2)))
+(define $bv_mk_intblast_step_ssubo ((n Int :implicit) (a1 (BitVec n)) (a2 (BitVec n)))
+  ($bv_intblast_signed_overflow (- ($bv_intblast_uts a1) ($bv_intblast_uts a2))
+                                ($bv_bitwidth (eo::typeof a1))))
+(define $bv_mk_intblast_step_extract ((n Int :implicit) (u Int) (l Int) (a (BitVec n)))
+  (mod_total (div_total ($bv_mk_intblast_step_term a) ($arith_eval_int_pow_2 l))
+             ($arith_eval_int_pow_2 (eo::add u (eo::neg l) 1))))
+(program $bv_mk_intblast_step_concat ((ac Int) (n Int) (a1 (BitVec n)) (m Int) (a2 (BitVec m) :list))
+  :signature (Int (BitVec n)) Int
+  (
+  (($bv_mk_intblast_step_concat ac @bv_empty)      ac)
+  (($bv_mk_intblast_step_concat ac (concat a1 a2)) ($bv_mk_intblast_step_concat
+                                                     (+ (* ac ($arith_eval_int_pow_2 ($bv_bitwidth (eo::typeof a1))))
+                                                        ($bv_mk_intblast_step_term a1))
+                                                     a2))
+  )
+)
+(program $bv_intblast_and_sum ((x Int) (y Int) (i Int) (is (@TList Int) :list) (ac Int))
+  :signature (Int Int (@TList Int) Int) Int
+  (
+  (($bv_intblast_and_sum x y (@tlist.nil Int) ac) ac)
+  (($bv_intblast_and_sum x y (@tlist i is) ac)
+    (eo::define ((p ($arith_eval_int_pow_2 i)))
+      ($bv_intblast_and_sum x y is
+        (+ ac (* p (ite (and (= (mod_total (div_total x p) 2) 1) (= (mod_total (div_total y p) 2) 1)) 1 0))))))
+  )
+)
+(program $bv_intblast_and ((x Int) (y Int) (sz Int))
+  :signature (Int Int Int) Int
+  (
+  (($bv_intblast_and x y sz) ($bv_intblast_and_sum x y ($iota sz) 0))
+  )
+)
+(program $bv_intblast_or ((x Int) (y Int) (sz Int))
+  :signature (Int Int Int) Int
+  (
+  (($bv_intblast_or x y sz) (eo::define ((w ($arith_eval_int_pow_2 sz)))
+                              (mod_total (- (mod_total (+ x y) w) ($bv_intblast_and x y sz)) w)))
+  )
+)
+(program $bv_intblast_apply_binary ((n Int) (x Int) (y Int) (sz Int))
+  :signature ((-> (BitVec n) (BitVec n) (BitVec n)) Int Int Int) Int
+  (
+  (($bv_intblast_apply_binary bvor x y sz)  ($bv_intblast_or x y sz))
+  (($bv_intblast_apply_binary bvxor x y sz) (mod_total (- ($bv_intblast_or x y sz) ($bv_intblast_and x y sz))
+                                                       ($arith_eval_int_pow_2 sz)))
+  (($bv_intblast_apply_binary bvand x y sz) ($bv_intblast_and x y sz))
+  )
+)
+(program $bv_mk_intblast_step_bitwise ((n Int) (m Int) (bf (-> (BitVec n) (BitVec n) (BitVec n)))
+                                       (a1 (BitVec m)) (a2 (BitVec m) :list) (ac Int))
+  :signature ((-> (BitVec n) (BitVec n) (BitVec n)) (BitVec m) Int) Int
+  (
+  (($bv_mk_intblast_step_bitwise bf (bf a1 a2) ac) ($bv_mk_intblast_step_bitwise bf a2
+                                                     ($bv_intblast_apply_binary bf ac ($bv_mk_intblast_step_term a1)
+                                                                                ($bv_bitwidth (eo::typeof a1)))))
+  (($bv_mk_intblast_step_bitwise bf a2 ac)         (eo::requires a2 (eo::nil bf (eo::typeof a2)) ac))
+  )
+)
+(program $bv_mk_intblast_step_add ((n Int) (a1 (BitVec n)) (a2 (BitVec n) :list) (ac Int))
+  :signature ((BitVec n) Int) Int
+  (
+  (($bv_mk_intblast_step_add (bvadd a1 a2) ac) ($bv_mk_intblast_step_add a2
+                                                 (mod_total (+ ac ($bv_mk_intblast_step_term a1))
+                                                            ($arith_eval_int_pow_2 ($bv_bitwidth (eo::typeof a1))))))
+  (($bv_mk_intblast_step_add a2 ac)            (eo::requires (eo::to_z a2) 0 ac))
+  )
+)
+(program $bv_mk_intblast_step_mul ((n Int) (a1 (BitVec n)) (a2 (BitVec n) :list) (ac Int))
+  :signature ((BitVec n) Int) Int
+  (
+  (($bv_mk_intblast_step_mul (bvmul a1 a2) ac) ($bv_mk_intblast_step_mul a2
+                                                 (mod_total (* ac ($bv_mk_intblast_step_term a1))
+                                                            ($arith_eval_int_pow_2 ($bv_bitwidth (eo::typeof a1))))))
+  (($bv_mk_intblast_step_mul a2 ac)            (eo::requires (eo::to_z a2) 1 ac))
+  )
+)
+(define $bv_mk_intblast_step_udiv ((n Int :implicit) (a1 (BitVec n)) (a2 (BitVec n)))
+  (eo::define ((sz ($bv_bitwidth (eo::typeof a1))))
+  (eo::define ((y ($bv_mk_intblast_step_term a2)))
+    (ite (= y 0) (- ($arith_eval_int_pow_2 sz) 1) (div_total ($bv_mk_intblast_step_term a1) y)))))
+(define $bv_mk_intblast_step_urem ((n Int :implicit) (a1 (BitVec n)) (a2 (BitVec n)))
+  (eo::define ((x ($bv_mk_intblast_step_term a1)))
+  (eo::define ((y ($bv_mk_intblast_step_term a2)))
+    (ite (= y 0) x (mod_total x y)))))
+(program $bv_intblast_shift_rec ((x Int) (y Int) (isLeft Bool) (i Int) (is (@TList Int) :list) (sz Int) (ac Int))
+  :signature (Int Int Bool (@TList Int) Int Int) Int
+  (
+  (($bv_intblast_shift_rec x y isLeft (@tlist.nil Int) sz ac) ac)
+  (($bv_intblast_shift_rec x y isLeft (@tlist i is) sz ac)
+    (eo::define ((p ($arith_eval_int_pow_2 i)))
+      ($bv_intblast_shift_rec x y isLeft is sz
+        (ite (= y i)
+          (eo::ite isLeft (mod_total (* x p) ($arith_eval_int_pow_2 sz)) (div_total x p))
+          ac))))
+  )
+)
+(program $bv_intblast_shift ((x Int) (y Int) (isLeft Bool) (sz Int))
+  :signature (Int Int Bool Int) Int
+  (
+  (($bv_intblast_shift x y isLeft sz) ($bv_intblast_shift_rec x y isLeft ($iota sz) sz 0))
+  )
+)
+(define $bv_mk_intblast_step_shl ((n Int :implicit) (a1 (BitVec n)) (a2 (BitVec n)))
+  ($bv_intblast_shift ($bv_mk_intblast_step_term a1) ($bv_mk_intblast_step_term a2) true ($bv_bitwidth (eo::typeof a1))))
+(define $bv_mk_intblast_step_lshr ((n Int :implicit) (a1 (BitVec n)) (a2 (BitVec n)))
+  ($bv_intblast_shift ($bv_mk_intblast_step_term a1) ($bv_mk_intblast_step_term a2) false ($bv_bitwidth (eo::typeof a1))))
+(define $bv_mk_intblast_step_ashr ((n Int :implicit) (a1 (BitVec n)) (a2 (BitVec n)))
+  (eo::define ((sz ($bv_bitwidth (eo::typeof a1))))
+  (eo::define ((m (eo::add ($arith_eval_int_pow_2 sz) -1)))
+  (eo::define ((x ($bv_mk_intblast_step_term a1)))
+  (eo::define ((y ($bv_mk_intblast_step_term a2)))
+    (ite (< x ($arith_eval_int_pow_2 (eo::add sz -1)))
+      ($bv_intblast_shift x y false sz)
+      (- m ($bv_intblast_shift (- m x) y false sz))))))))
+(define $bv_mk_intblast_step_bvnot ((n Int :implicit) (a (BitVec n)))
+  (- (eo::add ($arith_eval_int_pow_2 ($bv_bitwidth (eo::typeof a))) -1) ($bv_mk_intblast_step_term a)))
+(define $bv_mk_intblast_step_bvneg ((n Int :implicit) (a (BitVec n)))
+  (mod_total (+ ($bv_mk_intblast_step_bvnot a) 1) ($arith_eval_int_pow_2 ($bv_bitwidth (eo::typeof a)))))
+(define $bv_mk_intblast_step_ite ((n Int :implicit) (c Bool) (x (BitVec n)) (y (BitVec n)))
+  (ite ($bv_mk_intblast_step c) ($bv_mk_intblast_step_term x) ($bv_mk_intblast_step_term y)))
+(define $bv_mk_intblast_step_bvite ((n Int :implicit) (c (BitVec 1)) (x (BitVec n)) (y (BitVec n)))
+  (ite (= ($bv_mk_intblast_step_term c) 1) ($bv_mk_intblast_step_term x) ($bv_mk_intblast_step_term y)))
+(define $bv_mk_intblast_step_bvcomp ((n Int :implicit) (x (BitVec n)) (y (BitVec n)))
+  (ite (= ($bv_mk_intblast_step_term x) ($bv_mk_intblast_step_term y)) 1 0))
+(define $bv_mk_intblast_step_sign_extend ((n Int :implicit) (k Int) (a (BitVec n)))
+  (eo::define ((sz ($bv_bitwidth (eo::typeof a))))
+  (eo::define ((x ($bv_mk_intblast_step_term a)))
+    (eo::ite (eo::eq k 0)
+      x
+      (ite (< x ($arith_eval_int_pow_2 (eo::add sz -1)))
+        x
+        (+ (* (eo::add ($arith_eval_int_pow_2 k) -1) ($arith_eval_int_pow_2 sz)) x))))))
+(define $bv_mk_intblast_step_const ((n Int :implicit) (a (BitVec n)))
+  (eo::to_z a))
+(define $bv_mk_intblast_step_var ((n Int :implicit) (a (BitVec n)))
+  (@purify (ubv_to_int a)))
+(define $bv_mk_intblast_step_bound_var ((n Int :implicit) (a (BitVec n)))
+  (eo::var (eo::concat (eo::nameof a) "_int") Int))
+(define $bv_mk_intblast_step_arg ((T Type :implicit) (t T))
+  (eo::define ((U (eo::typeof t)))
+    (eo::ite (eo::eq U Bool)
+      ($bv_mk_intblast_step t)
+      (eo::ite ($bv_intblast_is_bv_type U)
+        ($bv_mk_intblast_step_term t)
+        ($bv_mk_intblast_step_non_bv t)))))
+(program $bv_mk_intblast_step_non_bv ((T Type) (S Type) (n Int) (a (BitVec n)) (f (-> T S)) (t T) (x S))
+  :signature (S) S
+  (
+  (($bv_mk_intblast_step_non_bv (ubv_to_int a)) ($bv_mk_intblast_step_term a))
+  (($bv_mk_intblast_step_non_bv (@purify t))    (@purify t))
+  (($bv_mk_intblast_step_non_bv (f t))          (_ ($bv_mk_intblast_step_non_bv f) ($bv_mk_intblast_step_arg t)))
+  (($bv_mk_intblast_step_non_bv x)              x)
+  )
+)
+(define $bv_mk_intblast_step_int_to_bv ((w Int) (t Int))
+  (mod_total ($bv_mk_intblast_step_non_bv t) ($arith_eval_int_pow_2 w)))
+(program $bv_intblast_forall_vars ((T Type) (x T) (xs @List :list))
+  :signature (@List) @List
+  (
+  (($bv_intblast_forall_vars @list.nil)    @list.nil)
+  (($bv_intblast_forall_vars (@list x xs)) (_ @list
+                                              (eo::ite ($bv_intblast_is_bv_type (eo::typeof x)) ($bv_mk_intblast_step_bound_var x) x)
+                                              ($bv_intblast_forall_vars xs)))
+  )
+)
+(program $bv_intblast_forall_ranges ((T Type) (x T) (xs @List :list))
+  :signature (@List) Bool
+  (
+  (($bv_intblast_forall_ranges @list.nil)    true)
+  (($bv_intblast_forall_ranges (@list x xs)) (eo::define ((r ($bv_intblast_forall_ranges xs)))
+                                                (eo::ite ($bv_intblast_is_bv_type (eo::typeof x))
+                                                  (eo::define ((k ($bv_mk_intblast_step_bound_var x)))
+                                                  (eo::define ((p ($arith_eval_int_pow_2 ($bv_bitwidth (eo::typeof x)))))
+                                                    (_ and (and (>= k 0) (not (>= k p))) r)))
+                                                  r)))
+  )
+)
+(define $bv_mk_intblast_step_forall ((xs @List) (F Bool))
+  (forall ($bv_intblast_forall_vars xs)
+    (=> (eo::list_singleton_elim and ($bv_intblast_forall_ranges xs)) ($bv_mk_intblast_step F))))
+(program $bv_mk_intblast_step_term ((n Int) (a1 (BitVec n)) (a2 (BitVec n) :list) (u Int) (l Int) (m Int) (a3 (BitVec m) :list)
+                                    (c Bool) (a4 (BitVec n)) (ac (BitVec 1)) (i Int)
+                                    (T Type) (S Type) (g (-> T S)) (t T))
+  :signature ((BitVec n)) Int
+  (
+  (($bv_mk_intblast_step_term (bvnot a1))         ($bv_mk_intblast_step_bvnot a1))
+  (($bv_mk_intblast_step_term (extract u l a1))   ($bv_mk_intblast_step_extract u l a1))
+  (($bv_mk_intblast_step_term (concat a1 a3))     ($bv_mk_intblast_step_concat ($bv_mk_intblast_step_term a1) a3))
+  (($bv_mk_intblast_step_term (bvor a1 a2))       ($bv_mk_intblast_step_bitwise bvor a2 ($bv_mk_intblast_step_term a1)))
+  (($bv_mk_intblast_step_term (bvxor a1 a2))      ($bv_mk_intblast_step_bitwise bvxor a2 ($bv_mk_intblast_step_term a1)))
+  (($bv_mk_intblast_step_term (bvand a1 a2))      ($bv_mk_intblast_step_bitwise bvand a2 ($bv_mk_intblast_step_term a1)))
+  (($bv_mk_intblast_step_term (bvshl a1 a2))      ($bv_mk_intblast_step_shl a1 a2))
+  (($bv_mk_intblast_step_term (bvlshr a1 a2))     ($bv_mk_intblast_step_lshr a1 a2))
+  (($bv_mk_intblast_step_term (bvashr a1 a2))     ($bv_mk_intblast_step_ashr a1 a2))
+  (($bv_mk_intblast_step_term (bvite ac a1 a4))   ($bv_mk_intblast_step_bvite ac a1 a4))
+  (($bv_mk_intblast_step_term (bvcomp a1 a4))     ($bv_mk_intblast_step_bvcomp a1 a4))
+  (($bv_mk_intblast_step_term (sign_extend u a1)) ($bv_mk_intblast_step_sign_extend u a1))
+  (($bv_mk_intblast_step_term (bvadd a1 a2))      ($bv_mk_intblast_step_add a2 ($bv_mk_intblast_step_term a1)))
+  (($bv_mk_intblast_step_term (bvmul a1 a2))      ($bv_mk_intblast_step_mul a2 ($bv_mk_intblast_step_term a1)))
+  (($bv_mk_intblast_step_term (bvudiv a1 a2))     ($bv_mk_intblast_step_udiv a1 a2))
+  (($bv_mk_intblast_step_term (bvurem a1 a2))     ($bv_mk_intblast_step_urem a1 a2))
+  (($bv_mk_intblast_step_term (bvneg a1))         ($bv_mk_intblast_step_bvneg a1))
+  (($bv_mk_intblast_step_term (ite c a1 a4))      ($bv_mk_intblast_step_ite c a1 a4))
+  (($bv_mk_intblast_step_term (int_to_bv u i))    ($bv_mk_intblast_step_int_to_bv u i))
+  (($bv_mk_intblast_step_term (g t))              ($bv_mk_intblast_step_non_bv (g t)))
+  (($bv_mk_intblast_step_term a1)                 (eo::ite (eo::is_bin a1)
+                                                    ($bv_mk_intblast_step_const a1)
+                                                    (eo::ite (eo::is_var a1)
+                                                      ($bv_mk_intblast_step_bound_var a1)
+                                                      ($bv_mk_intblast_step_var a1))))
+  )
+)
+(program $bv_mk_intblast_step ((n Int) (a1 (BitVec n)) (a2 (BitVec n)) (f Bool) (xs @List))
+  :signature (Bool) Bool
+  (
+  (($bv_mk_intblast_step (forall xs f))  ($bv_mk_intblast_step_forall xs f))
+  (($bv_mk_intblast_step (= a1 a2))      ($bv_mk_intblast_step_eq a1 a2))
+  (($bv_mk_intblast_step (bvult a1 a2))  ($bv_intblast_ult a1 a2))
+  (($bv_mk_intblast_step (bvslt a1 a2))  ($bv_intblast_slt a1 a2))
+  (($bv_mk_intblast_step (bvuaddo a1 a2)) ($bv_mk_intblast_step_uaddo a1 a2))
+  (($bv_mk_intblast_step (bvsaddo a1 a2)) ($bv_mk_intblast_step_saddo a1 a2))
+  (($bv_mk_intblast_step (bvumulo a1 a2)) ($bv_mk_intblast_step_umulo a1 a2))
+  (($bv_mk_intblast_step (bvsmulo a1 a2)) ($bv_mk_intblast_step_smulo a1 a2))
+  (($bv_mk_intblast_step (bvusubo a1 a2)) ($bv_mk_intblast_step_usubo a1 a2))
+  (($bv_mk_intblast_step (bvssubo a1 a2)) ($bv_mk_intblast_step_ssubo a1 a2))
+  (($bv_mk_intblast_step f)              ($bv_mk_intblast_step_non_bv f))
+  )
+)
+
+; ==== programs/BvToBool.eo ====
+; (theories/BitVectors.eo is included above)
+(program $bv_to_bool_lift ((S Type) (t S))
+  :signature (S) S)
+(program $bv_to_bool_term ((a (BitVec 1)))
+  :signature ((BitVec 1)) Bool)
+(program $bv_to_bool_is_extract ((n Int) (u Int) (l Int) (a (BitVec n)) (T Type) (t T))
+  :signature (T) Bool
+  (
+  (($bv_to_bool_is_extract (extract u l a)) true)
+  (($bv_to_bool_is_extract t)               false)
+  )
+)
+(define $bv_to_bool_is_atom ((T Type :implicit) (x T) (y T))
+  (eo::and (eo::eq (eo::typeof x) (BitVec 1))
+    (eo::and (eo::not ($bv_to_bool_is_extract x)) (eo::not ($bv_to_bool_is_extract y)))))
+(program $bv_to_bool_nary ((n Int) (bf (-> (BitVec n) (BitVec n) (BitVec n))) (f (-> Bool Bool Bool))
+                           (a1 (BitVec n)) (a2 (BitVec n) :list))
+  :signature ((-> (BitVec n) (BitVec n) (BitVec n)) (-> Bool Bool Bool) (BitVec n)) Bool
+  (
+  (($bv_to_bool_nary bf f (bf a1 a2)) (eo::cons f ($bv_to_bool_term a1) ($bv_to_bool_nary bf f a2)))
+  (($bv_to_bool_nary bf f a2)         (eo::requires a2 (eo::nil bf (eo::typeof a2)) (eo::nil f Bool)))
+  )
+)
+(program $bv_to_bool_xor ((a1 (BitVec 1)) (a2 (BitVec 1) :list) (ac Bool))
+  :signature ((BitVec 1) Bool) Bool
+  (
+  (($bv_to_bool_xor (bvxor a1 a2) ac) ($bv_to_bool_xor a2 (xor ac ($bv_to_bool_term a1))))
+  (($bv_to_bool_xor a2 ac)            (eo::requires a2 (eo::nil bvxor (eo::typeof a2)) ac))
+  )
+)
+(program $bv_to_bool_term ((n Int) (a1 (BitVec 1)) (a2 (BitVec 1) :list) (a3 (BitVec 1)) (c Bool)
+                           (x (BitVec n)) (y (BitVec n)))
+  :signature ((BitVec 1)) Bool
+  (
+  (($bv_to_bool_term #b1)           true)
+  (($bv_to_bool_term #b0)           false)
+  (($bv_to_bool_term (ite c a1 a3)) (ite ($bv_to_bool_lift c) ($bv_to_bool_term a1) ($bv_to_bool_term a3)))
+  (($bv_to_bool_term (bvnot a1))    (not ($bv_to_bool_term a1)))
+  (($bv_to_bool_term (bvand a1 a2)) (eo::cons and ($bv_to_bool_term a1) ($bv_to_bool_nary bvand and a2)))
+  (($bv_to_bool_term (bvor a1 a2))  (eo::cons or ($bv_to_bool_term a1) ($bv_to_bool_nary bvor or a2)))
+  (($bv_to_bool_term (bvxor a1 a2)) ($bv_to_bool_xor a2 ($bv_to_bool_term a1)))
+  (($bv_to_bool_term (bvcomp x y))  (= x y))
+  (($bv_to_bool_term a1)            (= a1 #b1))
+  )
+)
+(program $bv_to_bool_lift ((T Type) (S Type) (U Type) (f (-> T S)) (t T) (x U) (y U) (s S))
+  :signature (S) S
+  (
+  (($bv_to_bool_lift (= x y)) (eo::ite ($bv_to_bool_is_atom x y)
+                                (= ($bv_to_bool_term x) ($bv_to_bool_term y))
+                                (= ($bv_to_bool_lift x) ($bv_to_bool_lift y))))
+  (($bv_to_bool_lift (f t))   (_ ($bv_to_bool_lift f) ($bv_to_bool_lift t)))
+  (($bv_to_bool_lift s)       s)
+  )
+)
 (declare-rule bv-repeat-elim
   ((k1 Int) (k2 Int) (n Int) (a (BitVec k1)) (b (BitVec k2)))
   :args ((= (repeat n a) b))
@@ -2405,32 +2788,20 @@
       ((eo::zmod (eo::to_z cy) 2) 1))
   :conclusion (= (= xb1 xb2) (= yb1 yb2))
 )
+(declare-rule bv_intblast_step ((a Bool) (b Bool))
+  :args ((= a b))
+  :requires ((($bv_mk_intblast_step a) b))
+  :conclusion (= a b)
+)
+(declare-rule bv_to_bool ((a Bool) (b Bool))
+  :args ((= a b))
+  :requires ((($bv_to_bool_lift a) b))
+  :conclusion (= a b)
+)
 
 ; ==== rules/Strings.eo ====
 ; (theories/Strings.eo is included above)
-
-; ==== theories/Quantifiers.eo ====
-; (programs/Utils.eo is included above)
-; (programs/Nary.eo is included above)
-; (theories/Arith.eo is included above)
-(declare-const forall (-> @List Bool Bool) :binder @list)
-(declare-const exists (-> @List Bool Bool) :binder @list)
-(program $get_var_type ((s String) (T Type))
-  :signature (T) Type
-  (
-  (($get_var_type (eo::var s T))  T)
-  )
-)
-(program $get_nth_var_type
-  ((Q (-> @List Bool Bool)) (xs @List :list) (G Bool) (i Int))
-  :signature (Bool Int) Type
-  (
-  (($get_nth_var_type (Q xs G) i) ($get_var_type (eo::list_nth @list xs i)))
-  )
-)
-(declare-parameterized-const @quantifiers_skolemize
-  ((F Bool :opaque) (i Int :opaque))
-  ($get_nth_var_type F i))
+; (theories/Quantifiers.eo is included above)
 
 ; ==== programs/Quantifiers.eo ====
 ; (theories/Builtin.eo is included above)
@@ -4556,17 +4927,7 @@
 )
 
 ; ==== rules/ArithBvConv.eo ====
-
-; ==== theories/ArithBvConv.eo ====
-; (theories/BitVectors.eo is included above)
-; (theories/Ints.eo is included above)
-(declare-parameterized-const int_to_bv ((w Int :opaque))
-  (-> Int (eo::requires ($is_numeral w) true (BitVec w))))
-(declare-parameterized-const ubv_to_int ((m Int :implicit)) (-> (BitVec m) Int))
-(declare-parameterized-const sbv_to_int ((m Int :implicit)) (-> (BitVec m) Int))
-(define int2bv () int_to_bv)
-(define bv2nat () ubv_to_int)
-(define @bv ((value Int) (w Int)) (int_to_bv w value))
+; (theories/ArithBvConv.eo is included above)
 ; (programs/Arith.eo is included above)
 ; (programs/Utils.eo is included above)
 ; (programs/Nary.eo is included above)
@@ -6785,9 +7146,8 @@
   :args (x1 y1)
   :conclusion (= (= x1 y1) false)
 )
-(declare-rule str-eq-len-false
-  ((@T0 Type) (@T1 Type) (x1 (Seq @T0)) (y1 (Seq @T1)))
-  :premises ((= (= (seq.len x1) (seq.len y1)) false))
+(declare-rule str-eq-len-false ((x1 String) (y1 String))
+  :premises ((= (= (str.len x1) (str.len y1)) false))
   :args (x1 y1)
   :conclusion (= (= x1 y1) false)
 )
@@ -8522,6 +8882,14 @@
           (eo::to_z ex)
           (eo::add (eo::to_z ex) (eo::neg ($arith_eval_int_pow_2 w))))))))
   (($run_evaluate z)  z)
+  )
+)
+(program $evaluate_list ((U Type) (t U) (ts @List :list))
+  :signature (@List) @List
+  (
+  (($evaluate_list (@list t ts))
+    (_ @list ($run_evaluate t) ($evaluate_list ts)))
+  (($evaluate_list @list.nil) @list.nil)
   )
 )
 (declare-rule evaluate ((U Type) (t U))

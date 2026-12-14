@@ -100,6 +100,8 @@ import Cpc.Proofs.Rules.Bv_bitwise_slicing
 import Cpc.Proofs.Rules.Bv_bitblast_step
 import Cpc.Proofs.Rules.Bv_poly_norm
 import Cpc.Proofs.Rules.Bv_poly_norm_eq
+import Cpc.Proofs.Rules.Bv_intblast_step
+import Cpc.Proofs.Rules.Bv_to_bool
 import Cpc.Proofs.Rules.String_length_pos
 import Cpc.Proofs.Rules.String_length_non_empty
 import Cpc.Proofs.Rules.Concat_eq
@@ -1124,6 +1126,16 @@ by
       exact cmd_step_facts_of_rule_properties M hM s premises hs hsStable <| by
         intro N hN _hAgree
         exact cmd_step_bv_poly_norm_eq_properties N hN s args premises
+          (by simpa using hCmdTrans) hPremisesBool hResultTy
+  | bv_intblast_step =>
+      exact cmd_step_facts_of_rule_properties M hM s premises hs hsStable <| by
+        intro N hN _hAgree
+        exact cmd_step_bv_intblast_step_properties N hN s args premises
+          (by simpa using hCmdTrans) hPremisesBool hResultTy
+  | bv_to_bool =>
+      exact cmd_step_facts_of_rule_properties M hM s premises hs hsStable <| by
+        intro N hN _hAgree
+        exact cmd_step_bv_to_bool_properties N hN s args premises
           (by simpa using hCmdTrans) hPremisesBool hResultTy
   | string_length_pos =>
       exact cmd_step_facts_of_rule_properties M hM s premises hs hsStable <| by
