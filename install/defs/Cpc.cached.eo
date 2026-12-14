@@ -48,15 +48,6 @@
   (($typed_list_element_type (@TList T))  T)
   )
 )
-(program $evaluate_list () :signature (@List) @List)
-(program $evaluate_internal ((T Type) (t T) (tev T))
-  :signature (T @List) T
-  (
-  (($evaluate_internal t (@list tev)) tev)
-  )
-)
-(define $evaluate ((T Type :implicit) (t T))
-  ($evaluate_internal t ($evaluate_list (@list t))))
 (program $get_arg_list_rec
   ((T Type) (S Type) (f (-> T S)) (x T) (y S) (acc @List))
   :signature (S @List) @List
@@ -67,13 +58,6 @@
 )
 (define $get_arg_list ((T Type :implicit) (t T))
   ($get_arg_list_rec t @list.nil))
-(program $is_app ((T Type) (S Type) (U Type) (f (-> T U)) (g (-> T S)) (x T))
-  :signature ((-> T U) S) Bool
-  (
-  (($is_app f (g x))  ($is_app f g))
-  (($is_app f x)      (eo::eq f x))
-  )
-)
 (program $is_var_list ((U Type) (x U) (xs @List :list))
   :signature (@List) Bool
   (
@@ -6801,8 +6785,9 @@
   :args (x1 y1)
   :conclusion (= (= x1 y1) false)
 )
-(declare-rule str-eq-len-false ((x1 String) (y1 String))
-  :premises ((= (= (str.len x1) (str.len y1)) false))
+(declare-rule str-eq-len-false
+  ((@T0 Type) (@T1 Type) (x1 (Seq @T0)) (y1 (Seq @T1)))
+  :premises ((= (= (seq.len x1) (seq.len y1)) false))
   :args (x1 y1)
   :conclusion (= (= x1 y1) false)
 )

@@ -642,24 +642,11 @@ def __typed_list_element_type : Term -> Term
   | _ => Term.Stuck
 
 
-def __evaluate_internal : Term -> Term -> Term
-  | Term.Stuck , _  => Term.Stuck
-  | t, (Term.Apply (Term.Apply Term.__eo_List_cons tev) Term.__eo_List_nil) => tev
-  | _, _ => Term.Stuck
-
-
 def __get_arg_list_rec : Term -> Term -> Term
   | Term.Stuck , _  => Term.Stuck
   | _ , Term.Stuck  => Term.Stuck
   | (Term.Apply f x), acc => (__get_arg_list_rec f (Term.Apply (Term.Apply Term.__eo_List_cons x) acc))
   | y, acc => acc
-
-
-def __is_app : Term -> Term -> Term
-  | Term.Stuck , _  => Term.Stuck
-  | _ , Term.Stuck  => Term.Stuck
-  | f, (Term.Apply g x) => (__is_app f g)
-  | f, x => (__eo_eq f x)
 
 
 def __is_var_list : Term -> Term
