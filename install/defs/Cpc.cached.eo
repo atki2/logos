@@ -8524,14 +8524,6 @@
   (($run_evaluate z)  z)
   )
 )
-(program $evaluate_list ((U Type) (t U) (ts @List :list))
-  :signature (@List) @List
-  (
-  (($evaluate_list (@list t ts))
-    (_ @list ($run_evaluate t) ($evaluate_list ts)))
-  (($evaluate_list @list.nil) @list.nil)
-  )
-)
 (declare-rule evaluate ((U Type) (t U))
   :args (t)
   :conclusion (= t ($run_evaluate t))

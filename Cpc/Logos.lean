@@ -125,9 +125,6 @@ inductive Proof : Type where
 mutual
 
 def __eo_Numeral : Term := (Term.UOp UserOp.Int)
-def __eo_Rational : Term := (Term.UOp UserOp.Real)
-def __eo_Binary : Term := (Term.Apply (Term.UOp UserOp.BitVec) (Term.Numeral 1))
-def __eo_String : Term := (Term.Apply (Term.UOp UserOp.Seq) (Term.UOp UserOp.Char))
 def __eo_prepend_if : Term -> Term -> Term -> Term -> Term
   | _ , Term.Stuck , _ , _  => Term.Stuck
   | _ , _ , Term.Stuck , _  => Term.Stuck
@@ -135,10 +132,6 @@ def __eo_prepend_if : Term -> Term -> Term -> Term -> Term
   | (Term.Boolean true), f, x, res => (Term.Apply (Term.Apply f x) res)
   | (Term.Boolean false), f, x, res => res
   | _, _, _, _ => Term.Stuck
-
-
-def __eo_mk_fun_type : Term -> Term -> Term
-  | T1, T2 => (Term.Apply (Term.Apply Term.FunType T1) T2)
 
 
 def __eo_mk_apply : Term -> Term -> Term
@@ -372,11 +365,6 @@ def __eo_var : Term -> Term -> Term
   | s, T => (Term.Var s T)
 
 
-def __eo_nameof : Term -> Term
-  | (Term.Var s T) => s
-  | _ => Term.Stuck
-
-
 def __eo_is_var_internal : Term -> Term
   | Term.Stuck  => Term.Stuck
   | (Term.Var s T) => (Term.Boolean true)
@@ -535,10 +523,6 @@ def __eo_list_erase_all_rec : Term -> Term -> Term
   | nil, z => nil
 
 
-def __eo_list_erase_all : Term -> Term -> Term -> Term
-  | f, a, e => (__eo_requires (__eo_is_list f a) (Term.Boolean true) (__eo_list_erase_all_rec a e))
-
-
 def __eo_list_setof_rec : Term -> Term
   | Term.Stuck  => Term.Stuck
   | (Term.Apply (Term.Apply f x) y) => (__eo_mk_apply (Term.Apply f x) (__eo_list_erase_all_rec (__eo_list_setof_rec y) x))
@@ -582,19 +566,6 @@ def __eo_list_diff_rec : Term -> Term -> Term
 
 def __eo_list_diff : Term -> Term -> Term -> Term
   | f, a, b => (__eo_requires (__eo_eq (__eo_get_nil_rec f a) (__eo_get_nil_rec f b)) (Term.Boolean true) (__eo_list_diff_rec a b))
-
-
-def __eo_list_inter_rec : Term -> Term -> Term
-  | Term.Stuck , _  => Term.Stuck
-  | _ , Term.Stuck  => Term.Stuck
-  | (Term.Apply (Term.Apply f x) y), z =>
-    let _v0 := (__eo_list_erase_rec z x)
-    (__eo_prepend_if (__eo_not (__eo_eq _v0 z)) f x (__eo_list_inter_rec y _v0))
-  | nil, z => nil
-
-
-def __eo_list_inter : Term -> Term -> Term -> Term
-  | f, a, b => (__eo_requires (__eo_eq (__eo_get_nil_rec f a) (__eo_get_nil_rec f b)) (Term.Boolean true) (__eo_list_inter_rec a b))
 
 
 def __eo_list_singleton_elim_2 : Term -> Term
@@ -8577,12 +8548,6 @@ def __run_evaluate : Term -> Term
     let _v3 := (__eo_add (__bv_bitwidth (__eo_typeof xb)) (Term.Numeral (-1 : native_Int)))
     (__eo_ite (__eo_eq _v1 (Term.Numeral 0)) (Term.Numeral 0) (__eo_ite (__eo_eq (__eo_extract xb _v3 _v3) (Term.Binary 1 0)) _v2 (__eo_add _v2 (__eo_neg (__eo_ite (__eo_is_z _v1) (__eo_ite (__eo_is_neg _v1) (Term.Numeral 0) (__eo_pow (Term.Numeral 2) _v1)) (__eo_mk_apply (Term.UOp UserOp.int_pow2) _v1))))))
   | z => z
-
-
-def __evaluate_list : Term -> Term
-  | (Term.Apply (Term.Apply Term.__eo_List_cons t) ts) => (__eo_mk_apply (__eo_mk_apply Term.__eo_List_cons (__run_evaluate t)) (__evaluate_list ts))
-  | Term.__eo_List_nil => Term.__eo_List_nil
-  | _ => Term.Stuck
 
 
 def __eo_prog_evaluate : Term -> Term
