@@ -27,8 +27,6 @@ open Smtm
 
 set_option linter.unusedVariables false
 set_option maxHeartbeats 10000000
--- TODO(dev): remove once lift_valid has no sorry.
-set_option warningAsError false
 
 namespace BvToBoolSupport
 
@@ -933,6 +931,219 @@ theorem forall2_map_of_mem {R : Term → Term → Prop} {g : Term → Term} :
 
 /-! ## Facts about translations still to be proved -/
 
+/-! ## Arguments of well-typed applications -/
+
+abbrev Tr (t : Term) : Prop := RuleProofs.eo_has_smt_translation t
+
+/-- A generic application: both the function and the argument are well typed. -/
+theorem gen_args {F y : Term}
+    (hGen : __eo_to_smt (Term.Apply F y) = SmtTerm.Apply (__eo_to_smt F) (__eo_to_smt y))
+    (hSel : ∀ s d i j, __eo_to_smt F ≠ SmtTerm.DtSel s d i j)
+    (hTest : ∀ s d i, __eo_to_smt F ≠ SmtTerm.DtTester s d i)
+    (h : Tr (Term.Apply F y)) : Tr F ∧ Tr y := by
+  unfold Tr RuleProofs.eo_has_smt_translation at h
+  rw [hGen] at h
+  exact apply_args_have_smt_translation_of_non_none
+    (generic_apply_type_of_non_datatype_head hSel hTest) h
+
+theorem gen_args_app {f z y : Term}
+    (hGen : __eo_to_smt (Term.Apply (Term.Apply f z) y) =
+      SmtTerm.Apply (__eo_to_smt (Term.Apply f z)) (__eo_to_smt y))
+    (h : Tr (Term.Apply (Term.Apply f z) y)) : Tr (Term.Apply f z) ∧ Tr y :=
+  gen_args hGen (fun s d i j => TranslationProofs.eo_to_smt_apply_ne_dt_sel _ _ s d i j)
+    (fun s d i => TranslationProofs.eo_to_smt_apply_ne_dt_tester _ _ s d i) h
+
+theorem args1 (h0 x : Term) (hA : ∀ f z, h0 ≠ Term.Apply f z)
+    (hD : h0 ≠ Term.UOp UserOp.distinct) (h : Tr (Term.Apply h0 x)) : Tr x := by
+  have hs := supported_preservation_term_of_non_none _ h
+  cases h0
+  case UOp op =>
+    cases op
+    case distinct => exact absurd rfl hD
+    case _at_bvsize => exact bvsize_arg_has_smt_translation_of_has_smt_translation h
+    case bvredor => exact bvredor_arg_has_smt_translation_of_has_smt_translation h
+    case int_ispow2 => exact int_ispow2_arg_has_smt_translation_of_has_smt_translation h
+    case set_is_empty => exact set_is_empty_arg_has_smt_translation_of_has_smt_translation h
+    case set_is_singleton =>
+      exact set_is_singleton_arg_has_smt_translation_of_has_smt_translation h
+    all_goals (cases hs <;> assumption)
+  case UOp1 op i => exact apply_uop1_arg_has_smt_translation_of_has_smt_translation h
+  case UOp2 op i j => exact apply_uop2_arg_has_smt_translation_of_has_smt_translation h
+  case UOp3 op i j k => exact apply_uop3_arg_has_smt_translation_of_has_smt_translation h
+  case DtSel s d i j => exact apply_dt_sel_arg_has_smt_translation_of_has_smt_translation h
+  case Apply f z => exact absurd rfl (hA f z)
+  case DtCons s d i =>
+    refine (gen_args rfl ?_ ?_ h).2 <;> intros <;>
+      (cases hR : __eo_to_smt_reserved_datatype_name s <;>
+        simp [__eo_to_smt, native_ite, hR])
+  case Var name T =>
+    refine (gen_args rfl ?_ ?_ h).2 <;> intros <;> (cases name <;> simp [__eo_to_smt])
+  all_goals (cases hs <;> assumption)
+
+/-- Heads whose first argument is a list. -/
+abbrev NotListHead (h0 : Term) : Prop :=
+  h0 ≠ Term.UOp UserOp.forall ∧ h0 ≠ Term.UOp UserOp.exists ∧
+    h0 ≠ Term.UOp UserOp.lambda ∧ h0 ≠ Term.UOp UserOp.distinct
+
+theorem args2 (h0 x1 x2 : Term) (hA : ∀ f z, h0 ≠ Term.Apply f z) (hS : NotListHead h0)
+    (h : Tr (Term.Apply (Term.Apply h0 x1) x2)) : Tr x1 ∧ Tr x2 := by
+  by_cases hGen : __eo_to_smt (Term.Apply (Term.Apply h0 x1) x2) =
+      SmtTerm.Apply (__eo_to_smt (Term.Apply h0 x1)) (__eo_to_smt x2)
+  · rcases gen_args_app hGen h with ⟨hF, hY⟩
+    exact ⟨args1 h0 x1 hA hS.2.2.2 hF, hY⟩
+  have hs := supported_preservation_term_of_non_none _ h
+  cases h0
+  case UOp op =>
+    cases op
+    case «forall» => exact absurd rfl hS.1
+    case «exists» => exact absurd rfl hS.2.1
+    case lambda => exact absurd rfl hS.2.2.1
+    case eq => exact bin_args SpineArgsSupport.SpineArgsHead.eq h
+    case xor => exact bin_args SpineArgsSupport.SpineArgsHead.xor h
+    case _at_array_deq_diff =>
+      exact array_deq_diff_args_have_smt_translation_of_has_smt_translation h
+    case _at_from_bools => exact from_bools_args_have_smt_translation_of_has_smt_translation h
+    case _at_sets_deq_diff =>
+      exact sets_deq_diff_args_have_smt_translation_of_has_smt_translation h
+    case _at_strings_itos_result =>
+      exact strings_itos_result_args_have_smt_translation_of_has_smt_translation h
+    case _at_strings_num_occur =>
+      exact strings_num_occur_args_have_smt_translation_of_has_smt_translation h
+    case _at_strings_num_occur_re =>
+      exact strings_num_occur_re_args_have_smt_translation_of_has_smt_translation h
+    case _at_strings_stoi_result =>
+      exact strings_stoi_result_args_have_smt_translation_of_has_smt_translation h
+    case bvsltbv => exact bvsltbv_args_have_smt_translation_of_has_smt_translation h
+    case bvultbv => exact bvultbv_args_have_smt_translation_of_has_smt_translation h
+    case set_insert => exact set_insert_args_have_smt_translation_of_non_none h
+    case tuple => exact tuple_args_have_smt_translation_of_has_smt_translation h
+    all_goals first
+      | exact (hGen rfl).elim
+      | (cases hs <;> (constructor <;> assumption))
+  case UOp1 op i =>
+    cases op
+    case update => exact (update_index_sel_and_args_have_smt_translation h).2
+    case tuple_update => exact (tuple_update_index_nat_valid_and_args_have_smt_translation h).2
+    all_goals first
+      | exact (hGen rfl).elim
+      | (cases hs <;> (constructor <;> assumption))
+  all_goals first
+    | exact (hGen rfl).elim
+    | exact absurd rfl (hA _ _)
+    | (cases hs <;> (constructor <;> assumption))
+
+theorem args3 (h0 x1 x2 x3 : Term) (hA : ∀ f z, h0 ≠ Term.Apply f z) (hS : NotListHead h0)
+    (h : Tr (Term.Apply (Term.Apply (Term.Apply h0 x1) x2) x3)) : Tr x1 ∧ Tr x2 ∧ Tr x3 := by
+  by_cases hGen : __eo_to_smt (Term.Apply (Term.Apply (Term.Apply h0 x1) x2) x3) =
+      SmtTerm.Apply (__eo_to_smt (Term.Apply (Term.Apply h0 x1) x2)) (__eo_to_smt x3)
+  · rcases gen_args_app hGen h with ⟨hF, hY⟩
+    rcases args2 h0 x1 x2 hA hS hF with ⟨h1, h2⟩
+    exact ⟨h1, h2, hY⟩
+  have hs := supported_preservation_term_of_non_none _ h
+  cases h0
+  case UOp op =>
+    cases op
+    case «forall» => exact absurd rfl hS.1
+    case «exists» => exact absurd rfl hS.2.1
+    case lambda => exact absurd rfl hS.2.2.1
+    case ite => exact ite_args h
+    case bvite => exact bvite_args_have_smt_translation_of_has_smt_translation h
+    all_goals first
+      | exact (hGen rfl).elim
+      | (cases hs <;> (refine ⟨?_, ?_, ?_⟩ <;> assumption))
+  all_goals first
+    | exact (hGen rfl).elim
+    | exact absurd rfl (hA _ _)
+    | (cases hs <;> (refine ⟨?_, ?_, ?_⟩ <;> assumption))
+
+theorem args4 (h0 x1 x2 x3 x4 : Term) (hA : ∀ f z, h0 ≠ Term.Apply f z) (hS : NotListHead h0)
+    (h : Tr (Term.Apply (Term.Apply (Term.Apply (Term.Apply h0 x1) x2) x3) x4)) :
+    Tr x1 ∧ Tr x2 ∧ Tr x3 ∧ Tr x4 := by
+  by_cases hGen : __eo_to_smt (Term.Apply (Term.Apply (Term.Apply (Term.Apply h0 x1) x2) x3) x4) =
+      SmtTerm.Apply (__eo_to_smt (Term.Apply (Term.Apply (Term.Apply h0 x1) x2) x3))
+        (__eo_to_smt x4)
+  · rcases gen_args_app hGen h with ⟨hF, hY⟩
+    rcases args3 h0 x1 x2 x3 hA hS hF with ⟨h1, h2, h3⟩
+    exact ⟨h1, h2, h3, hY⟩
+  have hs := supported_preservation_term_of_non_none _ h
+  cases h0
+  case UOp op =>
+    cases op
+    case «forall» => exact absurd rfl hS.1
+    case «exists» => exact absurd rfl hS.2.1
+    case lambda => exact absurd rfl hS.2.2.1
+    case _at_strings_replace_all_result =>
+      exact strings_replace_all_result_args_have_smt_translation_of_has_smt_translation h
+    case _at_strings_replace_re_all_result =>
+      exact strings_replace_re_all_result_args_have_smt_translation_of_has_smt_translation h
+    all_goals first
+      | exact (hGen rfl).elim
+      | (cases hs <;> (refine ⟨?_, ?_, ?_, ?_⟩ <;> assumption))
+  all_goals first
+    | exact (hGen rfl).elim
+    | exact absurd rfl (hA _ _)
+    | (cases hs <;> (refine ⟨?_, ?_, ?_, ?_⟩ <;> assumption))
+
+
+/-- No arm of the translation looks five applications deep. -/
+theorem tr_apply5 (W a b c d y : Term) :
+    __eo_to_smt (Term.Apply (Term.Apply (Term.Apply (Term.Apply (Term.Apply W a) b) c) d) y) =
+      SmtTerm.Apply (__eo_to_smt (Term.Apply (Term.Apply (Term.Apply (Term.Apply W a) b) c) d))
+        (__eo_to_smt y) := rfl
+
+theorem foldl_shape4 (h : Term) : ∀ ys : List Term, 4 ≤ ys.length →
+    ∃ W a b c d, ys.foldl Term.Apply h =
+      Term.Apply (Term.Apply (Term.Apply (Term.Apply W a) b) c) d := by
+  intro ys hLen
+  match hr : ys.reverse with
+  | d :: c :: b :: a :: ws =>
+      have hys : ys = ws.reverse ++ [a, b, c, d] := by
+        rw [← List.reverse_reverse ys, hr]; simp
+      refine ⟨ws.reverse.foldl Term.Apply h, a, b, c, d, ?_⟩
+      rw [hys]; simp [List.foldl_append]
+  | [] => simp at hr; subst hr; simp at hLen
+  | [_] => have := congrArg List.length hr; simp at this; omega
+  | [_, _] => have := congrArg List.length hr; simp at this; omega
+  | [_, _, _] => have := congrArg List.length hr; simp at this; omega
+
+theorem spine_args_lt : ∀ (n : Nat) (xs : List Term) (h : Term), xs.length < n →
+    (∀ f z, h ≠ Term.Apply f z) → NotListHead h → Tr (xs.foldl Term.Apply h) →
+    ∀ x ∈ xs, Tr x
+  | 0, _, _, hn, _, _, _ => absurd hn (Nat.not_lt_zero _)
+  | n + 1, xs, h, hn, hA, hS, hT => by
+      match xs with
+      | [] => intro x hx; cases hx
+      | [a] =>
+          intro x hx; simp at hx; subst hx
+          exact args1 h x hA hS.2.2.2 hT
+      | [a, b] =>
+          rcases args2 h a b hA hS hT with ⟨ha, hb⟩
+          intro x hx; simp at hx; rcases hx with rfl | rfl <;> assumption
+      | [a, b, c] =>
+          rcases args3 h a b c hA hS hT with ⟨ha, hb, hc⟩
+          intro x hx; simp at hx; rcases hx with rfl | rfl | rfl <;> assumption
+      | [a, b, c, d] =>
+          rcases args4 h a b c d hA hS hT with ⟨ha, hb, hc, hd⟩
+          intro x hx; simp at hx; rcases hx with rfl | rfl | rfl | rfl <;> assumption
+      | a :: b :: c :: d :: e :: rest =>
+          have hNe : (a :: b :: c :: d :: e :: rest) ≠ [] := by simp
+          have hSplit := (List.dropLast_append_getLast hNe).symm
+          generalize hys : (a :: b :: c :: d :: e :: rest).dropLast = ys at hSplit
+          generalize hy : (a :: b :: c :: d :: e :: rest).getLast hNe = y at hSplit
+          have hLen : 4 ≤ ys.length := by rw [← hys]; simp
+          rw [hSplit, List.foldl_append, List.foldl_cons, List.foldl_nil] at hT
+          rcases foldl_shape4 h ys hLen with ⟨W, a', b', c', d', hW⟩
+          rw [hW] at hT
+          rcases gen_args_app (tr_apply5 W a' b' c' d' y) hT with ⟨hF, hY⟩
+          rw [← hW] at hF
+          have ih := spine_args_lt n ys h
+            (by have := congrArg List.length hSplit; simp at this hn; omega) hA hS hF
+          rw [hSplit]
+          intro x hx
+          rcases List.mem_append.1 hx with hx | hx
+          · exact ih x hx
+          · simp at hx; subst hx; exact hY
+
 /--
 The arguments of a well-typed application spine are well typed, for every head
 but the binders and `distinct`, whose first argument is a list. This extends
@@ -943,8 +1154,8 @@ theorem spine_args_translatable (h : Term) (xs : List Term)
     (hSpecial : h ≠ Term.UOp UserOp.forall ∧ h ≠ Term.UOp UserOp.exists ∧
       h ≠ Term.UOp UserOp.lambda ∧ h ≠ Term.UOp UserOp.distinct)
     (hTrans : RuleProofs.eo_has_smt_translation (xs.foldl Term.Apply h)) :
-    ∀ x ∈ xs, RuleProofs.eo_has_smt_translation x := by
-  sorry
+    ∀ x ∈ xs, RuleProofs.eo_has_smt_translation x :=
+  spine_args_lt (xs.length + 1) xs h (Nat.lt_succ_self _) hA hSpecial hTrans
 
 /-! ## Degenerate spines -/
 
